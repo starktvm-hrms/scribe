@@ -19,6 +19,7 @@ Chrome or Edge on a laptop is fastest (WebGPU). Other browsers fall back to the 
 | `index.html` | The whole web app (one page) |
 | `worker.js` | Runs Whisper in a background thread |
 | `CNAME` | Custom domain for GitHub Pages |
+| `server/` | Scribe API for the Stark team AI (DeepSeek): runs on the VPS behind nginx at `scribe-api.starkpeople.in` |
 | `cli/` | Command-line version for batch jobs and long videos (Python + faster-whisper) |
 
 ## Deploying
@@ -34,3 +35,21 @@ python3 -m http.server 8000
 ```
 
 Then open http://localhost:8000.
+
+## Stark team AI (DeepSeek minutes)
+
+Minutes can be written by DeepSeek using Stark's shared key, for anyone with the team code. The key sits on the VPS, never in the web page.
+
+**Install or update on the VPS** (Ubuntu with nginx and certbot), over SSH:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/starktvm-hrms/scribe/main/server/install.sh -o /tmp/scribe-install.sh && sudo bash /tmp/scribe-install.sh
+```
+
+The first run asks you to choose an admin password and a team code. It then sets up the `scribe-api` service on a free port (8787 by default), the nginx site and the HTTPS certificate. Running it again updates the code and keeps your settings.
+
+**Upload the DeepSeek key:** open https://scribe.starkpeople.in/#admin, enter the admin password, paste the key and click Save. The same screen changes the model, the team code or the admin password.
+
+**Logs:** `sudo journalctl -u scribe-api -f`. Settings are stored in `/var/lib/scribe-api/config.json` (only the service user can read it; passwords are stored as hashes).
+
+Limits: 30 minutes-of-meeting per hour per network, and 20 wrong team-code or 10 wrong admin-password attempts per hour.

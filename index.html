@@ -30,7 +30,7 @@ h1 span{color:var(--red)}
 #file{display:none}
 .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:24px 0}
 label{display:block;font-size:13px;color:var(--mute);margin-bottom:6px}
-select,input[type=text]{width:100%;font:inherit;font-size:16px;padding:10px 12px;min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+select,input[type=text],input[type=password]{width:100%;font:inherit;font-size:16px;padding:10px 12px;min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
 select:focus,input:focus,button:focus-visible{outline:2px solid var(--red);outline-offset:1px}
 button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border-radius:4px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
 button.go{background:var(--ink);color:var(--bg)}
@@ -59,6 +59,7 @@ h2{font-stretch:112%;font-weight:800;font-size:24px;margin:0 0 4px}
 .meta b{color:var(--ink)}
 footer{color:var(--mute);font-size:13px;padding:48px 0 32px}
 footer a{color:inherit}
+#admin{border-top:10px solid var(--red);margin:48px 0 0;padding-top:20px}
 #mom{border-top:4px solid var(--ink);margin-top:40px;padding-top:20px}
 .momform{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:16px 0}
 .keybox{background:var(--soft);border-radius:4px;padding:14px 16px;margin:12px 0}
@@ -138,13 +139,25 @@ footer a{color:inherit}
 
     <div id="mom">
       <h2>Minutes of meeting</h2>
-      <p class="hint" style="max-width:70ch">Claude reads the transcript and writes the M.O.M.: summary, discussion points, decisions and action items with owners and due dates. Only the transcript text is sent to Anthropic, never the video. The transcript has no speaker names, so add attendees below to help Claude assign owners.</p>
+      <p class="hint" style="max-width:70ch">AI reads the transcript and writes the M.O.M.: summary, discussion points, decisions and action items with owners and due dates. Only the transcript text is sent, never the video. The transcript has no speaker names, so add attendees below to help assign owners.</p>
+      <div class="momform" style="margin-bottom:0;max-width:440px"><div><label for="engine">AI</label>
+        <select id="engine"><option value="team">Stark team AI (DeepSeek), needs team code</option><option value="claude">Claude, with my own API key</option></select></div></div>
+      <div id="teamui">
+        <div class="keybox" id="teambox">
+          <label for="teamcode">Team code</label>
+          <div class="row"><input type="password" id="teamcode" autocomplete="off" spellcheck="false" placeholder="Ask your admin"><button id="saveteam">Save code</button></div>
+          <p class="hint" style="margin:8px 0 0">Saved in this browser. Transcripts are sent to DeepSeek through Stark's server.</p>
+        </div>
+        <p class="hint" id="teamset" hidden>Using your saved team code. <button class="linkbtn" id="forgetteam">Forget code</button></p>
+      </div>
+      <div id="claudeui" hidden>
       <div class="keybox" id="keybox">
         <label for="apikey">Your Anthropic API key</label>
         <div class="row"><input type="password" id="apikey" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"><button id="savekey">Save key</button></div>
         <p class="hint" style="margin:8px 0 0">Kept only in this browser and sent only to Anthropic. Get a key at <a href="https://console.anthropic.com/settings/keys">console.anthropic.com</a>. A one-hour meeting costs roughly ₹5–15.</p>
       </div>
       <p class="hint" id="keyset" hidden>Using your saved API key. <button class="linkbtn" id="forgetkey">Forget key</button></p>
+      </div>
       <div class="momform">
         <div><label for="mtitle">Meeting title</label><input type="text" id="mtitle" placeholder="e.g. Onam campaign kickoff"></div>
         <div><label for="mdate">Date</label><input type="text" id="mdate"></div>
@@ -157,6 +170,20 @@ footer a{color:inherit}
     </div>
   </section>
 </main>
+
+<section id="admin" hidden>
+  <h2>Admin</h2>
+  <p class="hint" style="max-width:70ch">Settings for the Stark team AI. The DeepSeek key is stored on Stark's server (scribe-api.starkpeople.in) and is never shown again. Leave a field empty to keep it as it is.</p>
+  <p id="astate" class="hint"></p>
+  <div class="momform">
+    <div><label for="apass">Admin password</label><input type="password" id="apass" autocomplete="current-password"></div>
+    <div><label for="akey">DeepSeek API key</label><input type="password" id="akey" autocomplete="off" spellcheck="false" placeholder="sk-…"></div>
+    <div><label for="amodel">Model</label><input type="text" id="amodel" list="amodels" placeholder="deepseek-chat"><datalist id="amodels"></datalist></div>
+    <div><label for="ateam">New team code (optional)</label><input type="password" id="ateam" autocomplete="off"></div>
+    <div><label for="anewpass">New admin password (optional)</label><input type="password" id="anewpass" autocomplete="new-password"></div>
+  </div>
+  <div class="row"><button class="go" id="asave">Save settings</button><span class="hint" id="amsg"></span></div>
+</section>
 
 <footer>
   Runs <a href="https://github.com/openai/whisper">OpenAI Whisper</a> with <a href="https://github.com/huggingface/transformers.js">Transformers.js</a>. The model downloads once and is cached by your browser. Chrome or Edge on a laptop is fastest.
@@ -407,6 +434,55 @@ Write for colleagues who missed the meeting: plain, specific, no filler.
 - next_steps: the next meeting or follow-up if mentioned, else an empty string.
 Use empty arrays or empty strings for anything the meeting did not cover.`;
 
+const API = (() => { try { return localStorage.getItem('scribe.api'); } catch {} })() || 'https://scribe-api.starkpeople.in';
+const ls = { get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
+async function api(path, body) {
+  let r;
+  try { r = await fetch(API + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); }
+  catch { throw new Error("Can't reach Stark's server (scribe-api.starkpeople.in). Check your connection, or ask the admin."); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Server error (HTTP ${r.status}).`);
+  return j;
+}
+$('engine').value = ls.get('scribe.engine') || 'team';
+function showEngine() {
+  const team = $('engine').value === 'team';
+  $('teamui').hidden = !team; $('claudeui').hidden = team;
+  const has = !!ls.get('scribe.team');
+  $('teambox').hidden = has; $('teamset').hidden = !has;
+  ls.set('scribe.engine', $('engine').value);
+}
+$('engine').onchange = () => { $('momstatus').textContent = ''; showEngine(); };
+$('saveteam').onclick = async () => {
+  const code = $('teamcode').value.trim(); if (!code) return;
+  $('momstatus').textContent = 'Checking code…';
+  try { await api('/check-code', { code }); ls.set('scribe.team', code); $('teamcode').value = ''; $('momstatus').textContent = 'Team code saved.'; showEngine(); }
+  catch (e) { $('momstatus').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+};
+$('forgetteam').onclick = () => { ls.set('scribe.team', ''); showEngine(); };
+showEngine();
+
+// Admin screen at #admin
+function route() { $('admin').hidden = location.hash !== '#admin'; if (!$('admin').hidden) { adminState(); $('admin').scrollIntoView(); } }
+async function adminState() {
+  try { const h = await api('/health'); $('astate').textContent = `Server is up. DeepSeek key: ${h.keySet ? 'uploaded' : 'not uploaded yet'} · model: ${h.model} · team code: ${h.teamCodeSet ? 'set' : 'not set'}.`; if (!$('amodel').value) $('amodel').value = h.model; }
+  catch (e) { $('astate').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+$('asave').onclick = async () => {
+  const body = { password: $('apass').value, deepseekKey: $('akey').value.trim(), model: $('amodel').value.trim(), teamCode: $('ateam').value.trim(), newPassword: $('anewpass').value };
+  if (!body.password) { $('amsg').textContent = 'Enter the admin password.'; return; }
+  $('asave').disabled = true; $('amsg').textContent = body.deepseekKey ? 'Checking the key with DeepSeek…' : 'Saving…';
+  try {
+    const r = await api('/admin', body);
+    $('akey').value = $('ateam').value = $('anewpass').value = '';
+    $('amodels').innerHTML = (r.models || []).map((m) => `<option value="${esc(m)}">`).join('');
+    $('amsg').textContent = (r.changed.length ? `Saved: ${r.changed.join(', ')}.` : 'Nothing changed.') + (r.keySet ? ` Key ending …${r.keyEnding} is active.` : '');
+    adminState();
+  } catch (e) { $('amsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  finally { $('asave').disabled = false; }
+};
+window.addEventListener('hashchange', route); route();
+
 const getKey = () => { try { return localStorage.getItem('scribe.apikey') || ''; } catch { return ''; } };
 function showKeyState() {
   const has = !!getKey();
@@ -424,6 +500,7 @@ $('forgetkey').onclick = () => { try { localStorage.removeItem('scribe.apikey');
 
 let mom = null;
 $('genmom').onclick = async () => {
+  if ($('engine').value === 'team') return genTeam();
   const key = getKey() || $('apikey').value.trim();
   if (!key) { $('momstatus').textContent = 'Add your Anthropic API key first.'; $('apikey').focus(); return; }
   if (!cues.length) return;
@@ -465,6 +542,25 @@ $('genmom').onclick = async () => {
       String(err.message || err))}</span>`;
   } finally { $('genmom').disabled = !words.length; }
 };
+
+async function genTeam() {
+  const code = ls.get('scribe.team') || $('teamcode').value.trim();
+  if (!code) { $('momstatus').textContent = 'Enter the team code first.'; $('teamcode').focus(); return; }
+  if (!cues.length) return;
+  $('genmom').disabled = true;
+  $('momstatus').textContent = 'Writing the minutes… (about 30–90 s)';
+  try {
+    const r = await api('/mom', { code, title: $('mtitle').value.trim(), date: $('mdate').value.trim(), attendees: $('mpeople').value.trim(),
+      language: $('mlang').value, transcript: cues.map((c) => `[${short(c.s)}] ${c.text}`).join('\n') });
+    if (!ls.get('scribe.team')) { ls.set('scribe.team', code); showEngine(); }
+    mom = r.mom; mom.date = $('mdate').value.trim(); mom.given_attendees = $('mpeople').value.trim();
+    renderMom();
+    $('momstatus').textContent = 'Done. Click any text to edit it.';
+  } catch (e) {
+    if (/team code/i.test(e.message)) { ls.set('scribe.team', ''); showEngine(); }
+    $('momstatus').innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  } finally { $('genmom').disabled = !words.length; }
+}
 
 function renderMom() {
   const m = mom, li = (a) => a.map((x) => `<li contenteditable="true">${esc(x)}</li>`).join('');
