@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scribe — video to transcript & subtitles</title>
+<meta name="description" content="Drop in a video and get a transcript and SRT/VTT subtitles. Runs Whisper in your browser — your video is never uploaded.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a production tool — calm, exact, fast to use.
+   IDEA: a broadcast caption timetable: timecodes hang in a wide left column like departure times.
+   PICTURE: the drop zone, then the video with live captions beside the timed transcript.
+   COLOUR and TYPE: white, black, signal red for the live line; Archivo wide for timecodes and titles.
+   LAYOUT: strict left edge, thick top rule, one column of controls, two columns for results above 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#e3e3e3,#262626);--red:#e4002b;--soft:light-dark(#f5f5f5,#171717)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px)}
+header{border-top:10px solid var(--ink);padding:28px 0 8px}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(36px,6vw,52px);line-height:1.05;margin:0;letter-spacing:-.01em}
+h1 span{color:var(--red)}
+.lede{color:var(--mute);max-width:62ch;margin:10px 0 0}
+#drop{margin:28px 0 0;border:2px dashed var(--line);border-radius:4px;min-height:240px;display:grid;place-items:center;text-align:center;padding:32px 16px;cursor:pointer;transition:border-color .15s,background .15s}
+#drop:hover,#drop.over{border-color:var(--red);background:var(--soft)}
+#drop:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+#drop b{display:block;font-stretch:112%;font-size:26px;font-weight:800}
+#drop small{color:var(--mute)}
+#file{display:none}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:24px 0}
+label{display:block;font-size:13px;color:var(--mute);margin-bottom:6px}
+select,input[type=text]{width:100%;font:inherit;font-size:16px;padding:10px 12px;min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+select:focus,input:focus,button:focus-visible{outline:2px solid var(--red);outline-offset:1px}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border-radius:4px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button.go{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.4;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.hint{font-size:13px;color:var(--mute)}
+#status{margin:20px 0 0;min-height:24px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
+.err{color:var(--red);font-weight:700}
+#result{display:none;border-top:4px solid var(--ink);margin-top:32px;padding-top:20px}
+.grid{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}.stick{position:sticky;top:16px;align-self:start}}
+video{width:100%;max-height:70vh;background:#000;border-radius:4px}
+video::cue{background:rgba(0,0,0,.75);color:#fff;font-family:Archivo,sans-serif}
+h2{font-stretch:112%;font-weight:800;font-size:24px;margin:0 0 4px}
+#cues{list-style:none;margin:12px 0 0;padding:0;border-top:1px solid var(--line)}
+#cues li{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+#cues .t{font-stretch:112%;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;background:none;border:0;padding:0;min-height:0;text-align:left;color:var(--mute);font-size:15px}
+#cues .t:hover{color:var(--red)}
+#cues li.on .t{color:var(--red)}
+#cues li.on{box-shadow:inset 4px 0 0 var(--red);padding-left:8px}
+#cues [contenteditable]{outline:none;border-radius:3px;padding:0 4px;margin:0 -4px}
+#cues [contenteditable]:focus{background:var(--soft)}
+.meta{display:flex;flex-wrap:wrap;gap:6px 20px;color:var(--mute);font-size:14px;margin:6px 0 14px}
+.meta b{color:var(--ink)}
+footer{color:var(--mute);font-size:13px;padding:48px 0 32px}
+footer a{color:inherit}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Scribe<span>.</span></h1>
+  <p class="lede">Turn any video into a transcript and ready-to-use subtitles (SRT and VTT). Whisper runs inside your browser, so your video never leaves this computer.</p>
+</header>
+
+<main>
+  <div id="drop" tabindex="0" role="button" aria-label="Choose a video or audio file">
+    <div><b>Drop a video here</b><small>or click to choose · MP4, MOV, WEBM, MP3, WAV, M4A</small></div>
+  </div>
+  <input type="file" id="file" accept="video/*,audio/*">
+
+  <div class="opts">
+    <div><label for="model">Model</label>
+      <select id="model">
+        <option value="onnx-community/whisper-base_timestamped">Fast · 77 MB download</option>
+        <option value="onnx-community/whisper-small_timestamped" selected>Accurate · 250 MB download</option>
+        <option value="onnx-community/whisper-large-v3-turbo_timestamped">Best · 1.6 GB, needs a GPU</option>
+      </select></div>
+    <div><label for="lang">Spoken language</label>
+      <select id="lang">
+        <option value="">Detect automatically</option>
+        <option value="en">English</option><option value="ml">Malayalam</option><option value="hi">Hindi</option>
+        <option value="ta">Tamil</option><option value="te">Telugu</option><option value="kn">Kannada</option>
+        <option value="mr">Marathi</option><option value="bn">Bengali</option><option value="gu">Gujarati</option>
+        <option value="ur">Urdu</option><option value="ar">Arabic</option><option value="fr">French</option>
+        <option value="de">German</option><option value="es">Spanish</option>
+      </select></div>
+    <div><label for="task">Output</label>
+      <select id="task"><option value="transcribe">Same language as spoken</option><option value="translate">Translate to English</option></select></div>
+    <div><label for="style">Caption style</label>
+      <select id="style"><option value="42,2">Subtitles · 2 lines × 42</option><option value="32,1">Short · 1 line × 32</option><option value="18,1">Reels · punchy, 1 line × 18</option></select></div>
+  </div>
+  <div class="row"><button class="go" id="start" disabled>Transcribe</button><button id="stop" hidden>Stop</button><span class="hint" id="picked">No file chosen</span></div>
+  <div id="status" aria-live="polite"></div>
+
+  <section id="result">
+    <div class="grid">
+      <div class="stick">
+        <video id="vid" controls playsinline></video>
+        <div class="row" style="margin-top:14px">
+          <button id="dlSrt">Download SRT</button><button id="dlVtt">VTT</button><button id="dlTxt">TXT</button><button id="dlJson">JSON</button><button id="copy">Copy text</button>
+        </div>
+      </div>
+      <div>
+        <h2 id="rtitle">Transcript</h2>
+        <div class="meta" id="meta"></div>
+        <p class="hint">Click a time to jump there. Click any line to correct it; edits go into the downloads. Changing caption style regroups the lines and resets edits.</p>
+        <ol id="cues"></ol>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Runs <a href="https://github.com/openai/whisper">OpenAI Whisper</a> with <a href="https://github.com/huggingface/transformers.js">Transformers.js</a>. The model downloads once and is cached by your browser. Chrome or Edge on a laptop is fastest.
+  Prefer the command line? <a href="https://github.com/starktvm-hrms/scribe/tree/main/cli">Get the CLI</a>.
+</footer>
+</div>
+
+<script type="module">
+{
+const $ = (id) => document.getElementById(id);
+const CHUNK = 30, MIN_CUT = 22; // seconds
+let file = null, words = [], cues = [], duration = 0, running = false, worker = null, vttUrl = null, mediaUrl = null, detected = '';
+let gpu = { ok: false, f16: false };
+
+(async () => {
+  try {
+    const a = await navigator.gpu?.requestAdapter();
+    if (a) gpu = { ok: true, f16: a.features.has('shader-f16') };
+  } catch {}
+  const best = $('model').options[2];
+  if (!gpu.ok || !gpu.f16) { best.disabled = true; best.textContent += ' (not available on this device)'; }
+  try { const m = localStorage.getItem('scribe.model'); if (m && !$('model').querySelector(`option[value="${m}"]`)?.disabled) $('model').value = m;
+        const l = localStorage.getItem('scribe.lang'); if (l !== null) $('lang').value = l; } catch {}
+})();
+
+const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ts = (sec, sep) => {
+  let ms = Math.max(0, Math.round(sec * 1000));
+  const h = Math.floor(ms / 3600000); ms -= h * 3600000;
+  const m = Math.floor(ms / 60000); ms -= m * 60000;
+  const s = Math.floor(ms / 1000); ms -= s * 1000;
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  return `${p(h)}:${p(m)}:${p(s)}${sep}${p(ms, 3)}`;
+};
+const short = (sec) => { const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return `${m}:${String(s).padStart(2, '0')}`; };
+const status = (html) => { $('status').innerHTML = html; };
+const bar = (label, pct) => status(`${esc(label)}<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>`);
+
+function pick(f) {
+  if (!f) return;
+  file = f;
+  $('picked').textContent = `${f.name} · ${(f.size / 1048576).toFixed(1)} MB`;
+  $('start').disabled = running;
+  status('');
+}
+$('drop').onclick = () => $('file').click();
+$('drop').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } };
+$('file').onchange = (e) => pick(e.target.files[0]);
+['dragenter', 'dragover'].forEach((t) => $('drop').addEventListener(t, (e) => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach((t) => $('drop').addEventListener(t, (e) => { e.preventDefault(); $('drop').classList.remove('over'); }));
+$('drop').addEventListener('drop', (e) => pick(e.dataTransfer.files[0]));
+
+async function decode(f) {
+  const buf = await f.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+  try {
+    const ab = await ctx.decodeAudioData(buf);
+    const n = ab.length, ch = ab.numberOfChannels, out = new Float32Array(n);
+    for (let c = 0; c < ch; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / ch; }
+    return out;
+  } finally { ctx.close(); }
+}
+
+// Cut points at the quietest moment between MIN_CUT and CHUNK seconds, so words are not split.
+function cuts(audio) {
+  const sr = 16000, win = 1600, out = [];
+  let start = 0;
+  while (start < audio.length) {
+    if (audio.length - start <= CHUNK * sr) { out.push([start, audio.length]); break; }
+    let best = start + CHUNK * sr, low = Infinity;
+    for (let p = start + MIN_CUT * sr; p + win <= start + CHUNK * sr; p += win / 2) {
+      let e = 0; for (let i = p; i < p + win; i++) e += audio[i] * audio[i];
+      if (e < low) { low = e; best = p + win / 2; }
+    }
+    out.push([start, best]); start = best;
+  }
+  return out;
+}
+
+function getWorker() {
+  if (!worker) worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  return worker;
+}
+const ask = (msg, transfer) => new Promise((res, rej) => {
+  const w = getWorker();
+  w.onmessage = ({ data }) => {
+    if (data.type === 'download') bar(`Downloading model (first time only) · ${(data.loaded / 1048576).toFixed(0)} of ${(data.total / 1048576).toFixed(0)} MB`, (data.loaded / data.total) * 100);
+    else if (data.type === 'error') rej(new Error(data.message));
+    else res(data);
+  };
+  w.onerror = (e) => rej(new Error(e.message || 'The transcription engine failed to start.'));
+  w.postMessage(msg, transfer || []);
+});
+
+$('start').onclick = async () => {
+  if (!file || running) return;
+  running = true; $('start').disabled = true; $('stop').hidden = false;
+  const model = $('model').value, language = $('lang').value, task = $('task').value;
+  try { localStorage.setItem('scribe.model', model); localStorage.setItem('scribe.lang', language); } catch {}
+  words = []; detected = '';
+  try {
+    status('Reading audio from the file…');
+    const audio = await decode(file);
+    duration = audio.length / 16000;
+    if (!duration) throw new Error('This file has no audio track.');
+    showMedia();
+    status('Loading the speech model…');
+    await ask({ type: 'load', model, device: gpu.ok ? 'webgpu' : 'wasm', f16: gpu.f16 });
+    const parts = cuts(audio);
+    const t0 = performance.now();
+    for (let i = 0; i < parts.length && running; i++) {
+      const [a, b] = parts[i];
+      const done = a / 16000;
+      const eta = i ? ((performance.now() - t0) / done) * (duration - done) / 1000 : 0;
+      bar(`Transcribing ${short(done)} of ${short(duration)}${eta > 5 ? ` · about ${Math.ceil(eta / 60)} min left` : ''}`, (done / duration) * 100);
+      const chunk = audio.slice(a, b);
+      const r = await ask({ type: 'chunk', audio: chunk, offset: a / 16000, language, task, id: i }, [chunk.buffer]);
+      words.push(...r.words);
+      render();
+    }
+    status(running ? `Done in ${Math.round((performance.now() - t0) / 1000)} s. Review the lines, then download.` : 'Stopped. What was transcribed so far is below.');
+  } catch (err) {
+    console.error(err);
+    const m = String(err.message || err);
+    status(`<span class="err">${esc(/decode|EncodingError|Unable to decode/i.test(m) ? "Your browser can't read the audio in this file. Try Chrome, or convert it to MP4 or MP3." : m)}</span>`);
+    if (worker) { worker.terminate(); worker = null; }
+  } finally {
+    running = false; $('start').disabled = !file; $('stop').hidden = true;
+  }
+};
+$('stop').onclick = () => { running = false; status('Stopping after the current section…'); };
+
+function showMedia() {
+  if (mediaUrl) URL.revokeObjectURL(mediaUrl);
+  mediaUrl = URL.createObjectURL(file);
+  $('vid').src = mediaUrl;
+  $('result').style.display = 'block';
+  $('rtitle').textContent = file.name.replace(/\.[^.]+$/, '');
+}
+
+function group() {
+  const [max, lines] = $('style').value.split(',').map(Number);
+  const limit = max * lines, out = [];
+  let cur = [];
+  const flush = () => { if (cur.length) out.push({ s: cur[0].s, e: cur[cur.length - 1].e, text: cur.map((w) => w.w).join(' ') }); cur = []; };
+  for (const w of words) {
+    const len = cur.map((x) => x.w).join(' ').length + (cur.length ? 1 : 0) + w.w.length;
+    if (cur.length && (len > limit || w.s - cur[cur.length - 1].e > 1.2)) flush();
+    cur.push(w);
+    if (/[.?!।]$/.test(w.w)) flush();
+  }
+  flush();
+  return out.map((c) => ({ ...c, lines: wrap(c.text, max, lines) }));
+}
+function wrap(text, max, lines) {
+  if (lines <= 1 || text.length <= max) return [text];
+  const out = []; let cur = '';
+  for (const w of text.split(' ')) {
+    if (cur && cur.length + 1 + w.length > max && out.length < lines - 1) { out.push(cur); cur = w; }
+    else cur = cur ? `${cur} ${w}` : w;
+  }
+  out.push(cur);
+  return out;
+}
+
+function render() {
+  cues = group();
+  $('cues').innerHTML = cues.map((c, i) =>
+    `<li data-i="${i}"><button class="t" data-s="${c.s}">${ts(c.s, '.').slice(c.s >= 3600 ? 0 : 3, -4)}</button><div contenteditable="true" spellcheck="true">${esc(c.text)}</div></li>`).join('');
+  $('meta').innerHTML = `<span><b>${cues.length}</b> captions</span><span><b>${words.length}</b> words</span><span><b>${short(duration)}</b> long</span>`;
+  refreshTrack();
+}
+$('style').onchange = () => { if (words.length) render(); };
+$('cues').addEventListener('click', (e) => {
+  const t = e.target.closest('.t'); if (!t) return;
+  $('vid').currentTime = +t.dataset.s; $('vid').play().catch(() => {});
+});
+$('cues').addEventListener('input', (e) => {
+  const li = e.target.closest('li'); if (!li) return;
+  const c = cues[+li.dataset.i]; const [max, lines] = $('style').value.split(',').map(Number);
+  c.text = e.target.textContent.replace(/\s+/g, ' ').trim(); c.lines = wrap(c.text, max, lines);
+  clearTimeout(render.t); render.t = setTimeout(refreshTrack, 400);
+});
+
+const srt = () => cues.map((c, i) => `${i + 1}\n${ts(c.s, ',')} --> ${ts(c.e, ',')}\n${c.lines.join('\n')}\n`).join('\n');
+const vtt = () => 'WEBVTT\n\n' + cues.map((c) => `${ts(c.s, '.')} --> ${ts(c.e, '.')}\n${c.lines.join('\n')}\n`).join('\n');
+const txt = () => cues.map((c) => c.text).join(' ').replace(/([.?!।])\s+/g, '$1\n') + '\n';
+const json = () => JSON.stringify({ file: file?.name, duration, model: $('model').value, captions: cues.map(({ s, e, text }) => ({ start: s, end: e, text })), words }, null, 2);
+
+function refreshTrack() {
+  const v = $('vid');
+  [...v.querySelectorAll('track')].forEach((t) => t.remove());
+  if (vttUrl) URL.revokeObjectURL(vttUrl);
+  vttUrl = URL.createObjectURL(new Blob([vtt()], { type: 'text/vtt' }));
+  const tr = document.createElement('track');
+  Object.assign(tr, { kind: 'subtitles', label: 'Transcript', srclang: $('lang').value || 'en', src: vttUrl, default: true });
+  v.appendChild(tr);
+  tr.addEventListener('load', () => { tr.track.mode = 'showing'; });
+}
+$('vid').addEventListener('timeupdate', () => {
+  const t = $('vid').currentTime;
+  const i = cues.findIndex((c) => t >= c.s && t <= c.e + 0.05);
+  const prev = $('cues').querySelector('li.on');
+  if (prev && +prev.dataset.i === i) return;
+  prev?.classList.remove('on');
+  if (i >= 0) { const li = $('cues').children[i]; li?.classList.add('on'); if (!$('vid').paused && document.activeElement?.closest('#cues') == null) li?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+});
+
+function save(text, ext, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = `${(file?.name || 'transcript').replace(/\.[^.]+$/, '')}.${ext}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$('dlSrt').onclick = () => save(srt(), 'srt', 'application/x-subrip');
+$('dlVtt').onclick = () => save(vtt(), 'vtt', 'text/vtt');
+$('dlTxt').onclick = () => save(txt(), 'txt', 'text/plain');
+$('dlJson').onclick = () => save(json(), 'json', 'application/json');
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(txt()); $('copy').textContent = 'Copied'; }
+  catch { $('copy').textContent = 'Copy failed'; }
+  setTimeout(() => { $('copy').textContent = 'Copy text'; }, 1500);
+};
+}
+</script>
+</body>
+</html>
