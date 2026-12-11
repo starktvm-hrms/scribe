@@ -59,6 +59,27 @@ h2{font-stretch:112%;font-weight:800;font-size:24px;margin:0 0 4px}
 .meta b{color:var(--ink)}
 footer{color:var(--mute);font-size:13px;padding:48px 0 32px}
 footer a{color:inherit}
+#mom{border-top:4px solid var(--ink);margin-top:40px;padding-top:20px}
+.momform{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:16px 0}
+.keybox{background:var(--soft);border-radius:4px;padding:14px 16px;margin:12px 0}
+.keybox .row{margin-top:8px}.keybox input{flex:1 1 260px}
+.linkbtn{border:0;background:none;padding:0;min-height:0;font-weight:400;text-decoration:underline;color:var(--mute)}
+#momdoc{display:none;margin-top:24px;max-width:860px}
+#momdoc h3{font-stretch:112%;font-weight:800;font-size:28px;line-height:1.1;margin:0}
+#momdoc h4{font-stretch:112%;font-weight:800;font-size:15px;margin:26px 0 8px;padding-top:10px;border-top:2px solid var(--ink)}
+#momdoc .sub{color:var(--mute);margin:6px 0 0}
+#momdoc ul{margin:0;padding-left:1.2em}#momdoc li{margin:4px 0}
+#momdoc table{width:100%;border-collapse:collapse;font-size:15px}
+#momdoc th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:1px solid var(--line);padding:6px 8px 6px 0}
+#momdoc td{border-bottom:1px solid var(--line);padding:8px 8px 8px 0;vertical-align:top}
+#momdoc td.n{font-variant-numeric:tabular-nums;color:var(--mute);width:2em}
+#momdoc .when{white-space:nowrap}
+#momdoc [contenteditable]{outline:none;border-radius:3px}
+#momdoc [contenteditable]:focus{background:var(--soft)}
+.momactions{margin-top:20px}
+@media(max-width:600px){#momdoc .stack td{display:flow-root;border:0;padding:2px 0 2px 4.5em}#momdoc .stack td::before{content:attr(data-l);float:left;width:4em;margin-left:-4.5em;color:var(--mute);font-size:13px}#momdoc .stack tr{border-bottom:1px solid var(--line)}#momdoc .stack td.n{width:auto}}
+@media print{body *{visibility:hidden}#momdoc,#momdoc *{visibility:visible}#momdoc{position:absolute;inset:0 auto auto 0;max-width:none;color:#000}.momactions{display:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -113,6 +134,26 @@ footer a{color:inherit}
         <p class="hint">Click a time to jump there. Click any line to correct it; edits go into the downloads. Changing caption style regroups the lines and resets edits.</p>
         <ol id="cues"></ol>
       </div>
+    </div>
+
+    <div id="mom">
+      <h2>Minutes of meeting</h2>
+      <p class="hint" style="max-width:70ch">Claude reads the transcript and writes the M.O.M.: summary, discussion points, decisions and action items with owners and due dates. Only the transcript text is sent to Anthropic, never the video. The transcript has no speaker names, so add attendees below to help Claude assign owners.</p>
+      <div class="keybox" id="keybox">
+        <label for="apikey">Your Anthropic API key</label>
+        <div class="row"><input type="password" id="apikey" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"><button id="savekey">Save key</button></div>
+        <p class="hint" style="margin:8px 0 0">Kept only in this browser and sent only to Anthropic. Get a key at <a href="https://console.anthropic.com/settings/keys">console.anthropic.com</a>. A one-hour meeting costs roughly ₹5–15.</p>
+      </div>
+      <p class="hint" id="keyset" hidden>Using your saved API key. <button class="linkbtn" id="forgetkey">Forget key</button></p>
+      <div class="momform">
+        <div><label for="mtitle">Meeting title</label><input type="text" id="mtitle" placeholder="e.g. Onam campaign kickoff"></div>
+        <div><label for="mdate">Date</label><input type="text" id="mdate"></div>
+        <div><label for="mpeople">Attendees (optional)</label><input type="text" id="mpeople" placeholder="Ahil, Priya, client: Rajesh"></div>
+        <div><label for="mlang">Write minutes in</label>
+          <select id="mlang"><option value="English">English</option><option value="same">Same language as the meeting</option></select></div>
+      </div>
+      <div class="row"><button class="go" id="genmom" disabled>Write minutes</button><span class="hint" id="momstatus"></span></div>
+      <article id="momdoc" aria-live="polite"></article>
     </div>
   </section>
 </main>
@@ -287,6 +328,7 @@ function render() {
     `<li data-i="${i}"><button class="t" data-s="${c.s}">${ts(c.s, '.').slice(c.s >= 3600 ? 0 : 3, -4)}</button><div contenteditable="true" spellcheck="true">${esc(c.text)}</div></li>`).join('');
   $('meta').innerHTML = `<span><b>${cues.length}</b> captions</span><span><b>${words.length}</b> words</span><span><b>${short(duration)}</b> long</span>`;
   refreshTrack();
+  showKeyState();
 }
 $('style').onchange = () => { if (words.length) render(); };
 $('cues').addEventListener('click', (e) => {
@@ -335,6 +377,131 @@ $('dlSrt').onclick = () => save(srt(), 'srt', 'application/x-subrip');
 $('dlVtt').onclick = () => save(vtt(), 'vtt', 'text/vtt');
 $('dlTxt').onclick = () => save(txt(), 'txt', 'text/plain');
 $('dlJson').onclick = () => save(json(), 'json', 'application/json');
+// ---------- Minutes of meeting (Claude) ----------
+const SDK = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.14.0/+esm';
+const MOM_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['title', 'summary', 'attendees', 'discussion', 'decisions', 'action_items', 'open_questions', 'next_steps'],
+  properties: {
+    title: { type: 'string' },
+    summary: { type: 'string' },
+    attendees: { type: 'array', items: { type: 'string' } },
+    discussion: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['topic', 'points', 'time'],
+      properties: { topic: { type: 'string' }, points: { type: 'array', items: { type: 'string' } }, time: { type: 'string' } } } },
+    decisions: { type: 'array', items: { type: 'string' } },
+    action_items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['task', 'owner', 'due'],
+      properties: { task: { type: 'string' }, owner: { type: 'string' }, due: { type: 'string' } } } },
+    open_questions: { type: 'array', items: { type: 'string' } },
+    next_steps: { type: 'string' },
+  },
+};
+const MOM_SYSTEM = `You write minutes of meeting (M.O.M.) from a machine transcript of a recorded meeting.
+The transcript has timestamps but no speaker labels, and may contain recognition errors; fix obvious mis-hearings silently from context.
+Write for colleagues who missed the meeting: plain, specific, no filler.
+- summary: 2-4 sentences on what the meeting was for and what came out of it.
+- attendees: only people named in the attendee list or clearly present in the transcript.
+- discussion: the main topics in order, each with 2-5 concise points; time is the [mm:ss] where the topic starts.
+- decisions: only things the meeting actually agreed.
+- action_items: concrete tasks. owner and due only when the transcript or attendee list makes them clear; otherwise use an empty string. Never invent names or dates.
+- open_questions: unresolved issues raised.
+- next_steps: the next meeting or follow-up if mentioned, else an empty string.
+Use empty arrays or empty strings for anything the meeting did not cover.`;
+
+const getKey = () => { try { return localStorage.getItem('scribe.apikey') || ''; } catch { return ''; } };
+function showKeyState() {
+  const has = !!getKey();
+  $('keybox').hidden = has; $('keyset').hidden = !has;
+  $('genmom').disabled = !words.length;
+}
+$('savekey').onclick = () => {
+  const k = $('apikey').value.trim();
+  if (!/^sk-ant-/.test(k)) { $('momstatus').textContent = 'That doesn\'t look like an Anthropic key (it starts with sk-ant-).'; return; }
+  try { localStorage.setItem('scribe.apikey', k); } catch {}
+  $('apikey').value = ''; $('momstatus').textContent = ''; showKeyState();
+};
+$('forgetkey').onclick = () => { try { localStorage.removeItem('scribe.apikey'); } catch {} showKeyState(); };
+{ const d = new Date(); $('mdate').value = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }); }
+
+let mom = null;
+$('genmom').onclick = async () => {
+  const key = getKey() || $('apikey').value.trim();
+  if (!key) { $('momstatus').textContent = 'Add your Anthropic API key first.'; $('apikey').focus(); return; }
+  if (!cues.length) return;
+  $('genmom').disabled = true;
+  $('momstatus').textContent = 'Claude is writing the minutes… (about 30–90 s)';
+  const transcript = cues.map((c) => `[${short(c.s)}] ${c.text}`).join('\n');
+  const people = $('mpeople').value.trim();
+  const lang = $('mlang').value === 'same' ? 'the same language the meeting was held in' : 'English';
+  const user = `Meeting title: ${$('mtitle').value.trim() || '(not given: suggest a short one)'}\nDate: ${$('mdate').value.trim()}\nAttendees: ${people || '(not given)'}\nWrite the minutes in ${lang}.\n\n<transcript>\n${transcript}\n</transcript>`;
+  try {
+    const { default: Anthropic } = await import(SDK);
+    const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+    const stream = client.beta.messages.stream({
+      model: 'claude-opus-5-5',
+      max_tokens: 32000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: MOM_SCHEMA } },
+      system: MOM_SYSTEM,
+      messages: [{ role: 'user', content: user }],
+    });
+    const msg = await stream.finalMessage();
+    if (msg.stop_reason === 'refusal') throw new Error('Claude declined to summarise this transcript.');
+    if (msg.stop_reason === 'max_tokens') throw new Error('The minutes were cut off. Try again, or split the meeting.');
+    const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    mom = JSON.parse(text);
+    mom.date = $('mdate').value.trim(); mom.given_attendees = people;
+    renderMom();
+    const cost = ((msg.usage.input_tokens * 4 + msg.usage.output_tokens * 20) / 1e6);
+    $('momstatus').textContent = `Done. Click any text to edit it. Cost ≈ $${cost.toFixed(3)} (₹${(cost * 85).toFixed(1)}).`;
+    if (!getKey()) { try { localStorage.setItem('scribe.apikey', key); } catch {} showKeyState(); }
+  } catch (err) {
+    console.error(err);
+    const st = err && err.status;
+    $('momstatus').innerHTML = `<span class="err">${esc(
+      st === 401 ? 'Anthropic rejected the API key. Check it, or forget it and paste a new one.' :
+      st === 429 ? 'Rate limited by Anthropic. Wait a minute and try again.' :
+      st === 400 && /credit/i.test(err.message) ? 'Your Anthropic account is out of credit.' :
+      String(err.message || err))}</span>`;
+  } finally { $('genmom').disabled = !words.length; }
+};
+
+function renderMom() {
+  const m = mom, li = (a) => a.map((x) => `<li contenteditable="true">${esc(x)}</li>`).join('');
+  const people = m.attendees.length ? m.attendees.join(', ') : m.given_attendees;
+  let h = `<h3 contenteditable="true">${esc(m.title)}</h3><p class="sub">${esc(m.date)}${people ? ` · Attendees: <span contenteditable="true">${esc(people)}</span>` : ''}</p>`;
+  h += `<h4>Summary</h4><p contenteditable="true">${esc(m.summary)}</p>`;
+  if (m.discussion.length) h += `<h4>Discussion</h4>` + m.discussion.map((d) => `<p style="margin:12px 0 4px"><b contenteditable="true">${esc(d.topic)}</b>${d.time ? ` <span class="hint">${esc(d.time)}</span>` : ''}</p><ul>${li(d.points)}</ul>`).join('');
+  if (m.decisions.length) h += `<h4>Decisions</h4><ul>${li(m.decisions)}</ul>`;
+  if (m.action_items.length) h += `<h4>Action items</h4><table class="stack"><thead><tr><th>#</th><th>Task</th><th>Owner</th><th>Due</th></tr></thead><tbody>` +
+    m.action_items.map((a, i) => `<tr><td class="n" data-l="#">${i + 1}</td><td data-l="Task" contenteditable="true">${esc(a.task)}</td><td data-l="Owner" contenteditable="true">${esc(a.owner || '—')}</td><td class="when" data-l="Due" contenteditable="true">${esc(a.due || '—')}</td></tr>`).join('') + `</tbody></table>`;
+  if (m.open_questions.length) h += `<h4>Open questions</h4><ul>${li(m.open_questions)}</ul>`;
+  if (m.next_steps) h += `<h4>Next steps</h4><p contenteditable="true">${esc(m.next_steps)}</p>`;
+  h += `<div class="row momactions"><button id="momCopy">Copy</button><button id="momMd">Download .md</button><button id="momDoc">Download Word</button><button id="momPrint">Print / PDF</button></div>`;
+  $('momdoc').innerHTML = h; $('momdoc').style.display = 'block';
+  $('momCopy').onclick = async () => { try { await navigator.clipboard.writeText(momText()); $('momCopy').textContent = 'Copied'; } catch { $('momCopy').textContent = 'Copy failed'; } setTimeout(() => { $('momCopy').textContent = 'Copy'; }, 1500); };
+  $('momMd').onclick = () => save(momText(), 'md', 'text/markdown');
+  $('momDoc').onclick = () => save(momWord(), 'doc', 'application/msword');
+  $('momPrint').onclick = () => window.print();
+}
+// Read back from the page so edits are kept.
+function momBody() { const c = $('momdoc').cloneNode(true); c.querySelector('.momactions')?.remove(); c.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable')); return c; }
+function momText() {
+  const out = [];
+  for (const el of momBody().children) {
+    const t = el.textContent.trim();
+    if (el.tagName === 'H3') out.push(`# ${t}`);
+    else if (el.tagName === 'H4') out.push(`\n## ${t}`);
+    else if (el.tagName === 'UL') out.push(...[...el.children].map((l) => `- ${l.textContent.trim()}`));
+    else if (el.tagName === 'TABLE') out.push('| # | Task | Owner | Due |\n|---|---|---|---|', ...[...el.tBodies[0].rows].map((r) => `| ${[...r.cells].map((c) => c.textContent.trim().replace(/\|/g, '/')).join(' | ')} |`));
+    else if (t) out.push(el.querySelector('b') ? `\n**${el.querySelector('b').textContent.trim()}**${t.slice(el.querySelector('b').textContent.trim().length)}` : t);
+  }
+  return out.join('\n') + '\n';
+}
+function momWord() {
+  return `<html><head><meta charset="utf-8"><style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt}h3{font-size:20pt;margin:0}h4{font-size:13pt;border-top:1px solid #000;padding-top:6pt;margin-top:16pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4pt;text-align:left;vertical-align:top}.hint,.sub{color:#555}</style></head><body>${momBody().innerHTML}</body></html>`;
+}
+
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(txt()); $('copy').textContent = 'Copied'; }
   catch { $('copy').textContent = 'Copy failed'; }
